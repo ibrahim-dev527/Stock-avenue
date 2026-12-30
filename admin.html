@@ -1429,11 +1429,24 @@ document.getElementById("formSaveBtn").addEventListener("click", async ()=>{
   saveBtn.textContent = "Saving…";
   saveBtn.disabled = true;
 
-  let error;
-  if(editingId){
-    ({ error } = await sb.from("products").update(payload).eq("id", editingId));
-  } else {
-    ({ error } = await sb.from("products").insert(payload));
+  async function attemptSave(){
+    try{
+      if(editingId){
+        return (await sb.from("products").update(payload).eq("id", editingId)).error;
+      }
+      return (await sb.from("products").insert(payload)).error;
+    }catch(e){
+      return { message: String(e && e.message || e) };
+    }
+  }
+  const isNetworkError = (err) => err && /failed to fetch|networkerror|load failed|network request failed/i.test(err.message || "");
+
+  let error = await attemptSave();
+  if(isNetworkError(error)){
+    // Mobile connections drop for a moment now and then — try once more before giving up.
+    saveBtn.textContent = "Retrying…";
+    await new Promise(r => setTimeout(r, 1500));
+    error = await attemptSave();
   }
 
   saveBtn.textContent = "Save Product";
@@ -1441,7 +1454,9 @@ document.getElementById("formSaveBtn").addEventListener("click", async ()=>{
 
   if(error){
     msgBox.className = "form-msg error";
-    msgBox.textContent = "Could not save: " + error.message;
+    msgBox.textContent = isNetworkError(error)
+      ? "Couldn't reach the database. Check your internet connection and try again. If it keeps happening, make sure your Supabase project isn't paused and turn off any ad-blocker or VPN for this site."
+      : "Could not save: " + error.message;
     msgBox.style.display = "block";
     return;
   }
