@@ -527,6 +527,18 @@
   /* ---------- Settings tab ---------- */
   .settings-card{background:var(--white);border:1px solid var(--border);border-radius:8px;padding:28px;margin-bottom:20px;max-width:580px;}
   .settings-card h3{font-size:16px;margin-bottom:18px;}
+
+  /* ---------- Multi-angle photo manager ---------- */
+  .img-upload strong{display:block;font-size:14px;margin-bottom:4px;font-weight:600;}
+  .img-upload span{display:block;font-size:12.5px;color:var(--muted);line-height:1.5;font-weight:400;}
+  .photo-count{float:right;font-weight:500;font-size:12px;color:var(--muted-2);}
+  .img-preview{width:92px;height:116px;border-radius:6px;}
+  .img-preview.is-main{outline:2px solid var(--cyan-deep);outline-offset:-2px;}
+  .main-badge{position:absolute;left:5px;top:5px;background:var(--cyan-deep);color:#fff;font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px;z-index:1;}
+  .img-tools{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:3px;padding:14px 4px 4px;background:linear-gradient(transparent,rgba(0,0,0,.7));}
+  .img-tools button{background:rgba(255,255,255,.94);border:none;border-radius:3px;font-size:13px;line-height:1;padding:5px 7px;font-weight:700;color:var(--text);}
+  .img-tools button.mk{font-size:10.5px;}
+  .photo-msg{display:none;font-size:12.5px;padding:9px 12px;border-radius:4px;margin-top:10px;background:#fdf1de;color:#93600f;line-height:1.5;}
 </style>
 
 
@@ -824,13 +836,15 @@
       </div>
 
       <div class="field">
-        <label>Product Photos</label>
+        <label>Product Photos <span class="photo-count" id="photoCount">0 / 8 photos</span></label>
         <label class="img-upload" for="pf-images">
           <input type="file" id="pf-images" accept="image/*" multiple>
-          Click to upload photos (first photo becomes the main image)
+          <strong>Add photos</strong>
+          <span>Select several at once, or add them one at a time. Show the same product from different angles. The first photo is the main one shoppers see first.</span>
         </label>
         <div class="img-preview-row" id="imgPreviewRow"></div>
-        <div class="uploading-note" id="uploadingNote" style="display:none;">Uploading photos…</div>
+        <div class="uploading-note" id="uploadingNote" style="display:none;"></div>
+        <div class="photo-msg" id="photoMsg"></div>
       </div>
 
       <div class="field">
@@ -1289,7 +1303,7 @@ const formPanel = document.getElementById("formPanel");
 let formImages = [];
 let editingId = null;
 
-function openPanel(){ formOverlay.classList.add("open"); formPanel.classList.add("open"); document.body.style.overflow="hidden"; }
+function openPanel(){ const pm = document.getElementById("photoMsg"); if(pm) pm.style.display = "none"; formOverlay.classList.add("open"); formPanel.classList.add("open"); document.body.style.overflow="hidden"; }
 function closePanel(){ formOverlay.classList.remove("open"); formPanel.classList.remove("open"); document.body.style.overflow=""; }
 document.getElementById("formCloseBtn").addEventListener("click", closePanel);
 document.getElementById("formCancelBtn").addEventListener("click", closePanel);
@@ -1359,12 +1373,22 @@ window.deleteProduct = async function(id){
   loadAdminProducts();
 };
 
-/* ---------- Image upload ---------- */
+/* ---------- Image upload (multi-angle gallery) ---------- */
+const MAX_PHOTOS = 8;
+let uploadingCount = 0;
+
 function renderImagePreviews(){
+  document.getElementById("photoCount").textContent = `${formImages.length} / ${MAX_PHOTOS} photos`;
   document.getElementById("imgPreviewRow").innerHTML = formImages.map((url, i)=>`
-    <div class="img-preview">
+    <div class="img-preview ${i===0 ? "is-main" : ""}">
       <img src="${url}" onerror="this.src='${FALLBACK_IMG}'">
-      <button type="button" class="rm" onclick="removeImage(${i})">✕</button>
+      ${i===0 ? '<span class="main-badge">Main</span>' : ""}
+      <button type="button" class="rm" onclick="removeImage(${i})" aria-label="Remove photo">✕</button>
+      <div class="img-tools">
+        ${i>0 ? `<button type="button" onclick="moveImage(${i},-1)" aria-label="Move earlier">‹</button>` : ""}
+        ${i>0 ? `<button type="button" class="mk" onclick="makeMain(${i})">Main</button>` : ""}
+        ${i<formImages.length-1 ? `<button type="button" onclick="moveImage(${i},1)" aria-label="Move later">›</button>` : ""}
+      </div>
     </div>
   `).join("");
 }
@@ -1372,24 +1396,91 @@ window.removeImage = function(i){
   formImages.splice(i,1);
   renderImagePreviews();
 };
-document.getElementById("pf-images").addEventListener("change", async (e)=>{
-  const files = Array.from(e.target.files);
-  if(files.length === 0) return;
-  const note = document.getElementById("uploadingNote");
-  note.style.display = "block";
-  for(const file of files){
-    const path = `${Date.now()}-${Math.round(Math.random()*1e6)}-${file.name.replace(/[^a-zA-Z0-9.\-_]/g,"")}`;
-    const { error: upErr } = await sb.storage.from("product-images").upload(path, file);
-    if(upErr){
-      alert("Upload failed for " + file.name + ": " + upErr.message);
-      continue;
-    }
-    const { data } = sb.storage.from("product-images").getPublicUrl(path);
-    formImages.push(data.publicUrl);
-  }
-  note.style.display = "none";
-  e.target.value = "";
+window.moveImage = function(i, delta){
+  const j = i + delta;
+  if(j < 0 || j >= formImages.length) return;
+  [formImages[i], formImages[j]] = [formImages[j], formImages[i]];
   renderImagePreviews();
+};
+window.makeMain = function(i){
+  const [url] = formImages.splice(i,1);
+  formImages.unshift(url);
+  renderImagePreviews();
+};
+
+/* Phone cameras produce 3–10 MB photos. Shrinking them to a web-friendly size
+   before upload makes saving much faster on mobile data and keeps the shop quick
+   to load. If anything goes wrong, the original file is uploaded instead. */
+async function shrinkImage(file){
+  const work = (async ()=>{
+    if(!/^image\/(jpeg|png|webp)$/i.test(file.type)) return file;
+    const objUrl = URL.createObjectURL(file);
+    const img = await new Promise((res, rej)=>{ const im = new Image(); im.onload = ()=>res(im); im.onerror = rej; im.src = objUrl; });
+    URL.revokeObjectURL(objUrl);
+    const MAX_SIDE = 1600;
+    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    if(scale === 1 && file.size < 900*1024) return file;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.85));
+    if(!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+  })();
+  const timeout = new Promise(res => setTimeout(()=>res(file), 8000));
+  try{ return await Promise.race([work, timeout]); }catch(e){ return file; }
+}
+
+async function uploadOnePhoto(file){
+  const small = await shrinkImage(file);
+  const ext = ((small.name || "").match(/\.(\w+)$/) || [null, "jpg"])[1].toLowerCase();
+  const path = `${Date.now()}-${Math.round(Math.random()*1e6)}.${ext}`;
+  const opts = { contentType: small.type || undefined, cacheControl: "31536000" };
+  let res = await sb.storage.from("product-images").upload(path, small, opts);
+  if(res.error && /failed to fetch|network|load failed/i.test(res.error.message || "")){
+    await new Promise(r => setTimeout(r, 1200));           // one retry for flaky mobile networks
+    res = await sb.storage.from("product-images").upload(path, small, opts);
+  }
+  if(res.error) throw res.error;
+  return sb.storage.from("product-images").getPublicUrl(path).data.publicUrl;
+}
+
+document.getElementById("pf-images").addEventListener("change", async (e)=>{
+  let files = Array.from(e.target.files || []);
+  e.target.value = "";                                       // lets you pick the same file again later
+  if(files.length === 0) return;
+
+  const note = document.getElementById("uploadingNote");
+  const photoMsg = document.getElementById("photoMsg");
+  photoMsg.style.display = "none";
+
+  const room = Math.max(0, MAX_PHOTOS - formImages.length - uploadingCount);
+  const skipped = Math.max(0, files.length - room);
+  files = files.slice(0, room);
+
+  const failed = [];
+  uploadingCount += files.length;
+  let n = 0;
+  for(const file of files){
+    n++;
+    note.style.display = "block";
+    note.textContent = `Uploading photo ${n} of ${files.length}…`;
+    try{
+      formImages.push(await uploadOnePhoto(file));
+      renderImagePreviews();
+    }catch(err){
+      failed.push(file.name || "a photo");
+    }finally{
+      uploadingCount--;
+    }
+  }
+  if(uploadingCount === 0) note.style.display = "none";
+
+  const problems = [];
+  if(skipped > 0) problems.push(`You can add up to ${MAX_PHOTOS} photos per product, so ${skipped} ${skipped===1 ? "was" : "were"} not added.`);
+  if(failed.length > 0) problems.push(`Couldn't upload: ${failed.join(", ")}. Check your connection and add ${failed.length===1 ? "it" : "them"} again.`);
+  if(problems.length){ photoMsg.textContent = problems.join(" "); photoMsg.style.display = "block"; }
 });
 
 /* ---------- Save (insert or update) ---------- */
@@ -1397,6 +1488,12 @@ document.getElementById("formSaveBtn").addEventListener("click", async ()=>{
   const msgBox = document.getElementById("formMsg");
   msgBox.className = "form-msg";
   msgBox.style.display = "none";
+  if(uploadingCount > 0){
+    msgBox.className = "form-msg error";
+    msgBox.textContent = "Photos are still uploading. Please wait a moment, then save.";
+    msgBox.style.display = "block";
+    return;
+  }
 
   const name = document.getElementById("pf-name").value.trim();
   const category = document.getElementById("pf-category").value;

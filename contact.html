@@ -424,6 +424,13 @@
   .announce-close{position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;
     color:#fff;font-size:13px;width:26px;height:26px;border-radius:50%;}
   .announce-close:hover{background:rgba(255,255,255,.18);}
+
+  /* ---------- Second-angle preview on product cards (desktop hover) ---------- */
+  .p-thumb img.p-img-alt{position:absolute;inset:0;opacity:0;transition:opacity .35s ease, transform .5s ease;}
+  @media(hover:hover){
+    .product-card:hover .p-thumb img.p-img-alt{opacity:1;}
+    .product-card:hover .p-thumb.out-of-stock img.p-img-alt{opacity:.55;}
+  }
 </style>
 
 
@@ -936,6 +943,7 @@ function productCardHTML(p){
   <div class="product-card" data-id="${p.id}">
     <div class="p-thumb ${status.state==='out' ? 'out-of-stock' : ''}">
       <img src="${img}" alt="${p.name}" loading="lazy" onerror="this.src='${FALLBACK_IMG}'">
+      ${(p.images && p.images[1]) ? `<img class="p-img-alt" src="${p.images[1]}" alt="" loading="lazy" onerror="this.remove()">` : ""}
       <button class="p-wish ${wished ? 'active' : ''}" data-id="${p.id}" onclick="event.stopPropagation();toggleWishlist(${p.id})" aria-label="Save to wishlist">
         <svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.8-9.8-9.3C.8 7.6 2.4 4 6 4c2 0 3.5 1.1 4.3 2.6C11.1 5.1 12.6 4 14.6 4c3.6 0 5.2 3.6 3.8 7.2C15.5 15.7 12 20.5 12 20.5z"/></svg>
       </button>
